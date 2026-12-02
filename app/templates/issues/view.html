@@ -50,12 +50,34 @@
         {% if issue.children %}
           <hr>
           <h6>Дочерние задачи</h6>
-          <ul class="list-unstyled mb-0">
+          {# Один общий грид на весь список (li — display:contents), поэтому
+             колонки тип | название | статус | аватар | спринт выровнены по всем
+             строкам, а пустой спринт даёт пропуск только в своём столбце. #}
+          <ul class="child-list list-unstyled mb-0">
             {% for child in issue.children | sort(attribute='id') %}
-              <li class="mb-1">
-                {{ type_badge(child) }}
-                <a href="{{ url_for('issues.view', issue_id=child.id) }}">#{{ child.id }} {{ child.title }}</a>
-                {{ status_badge(child.status) }}
+              <li>
+                {# Тип: занимает узкий столбец, длинный («Feature») обрезается #}
+                <span class="badge type-{{ child.type }} child-row-type text-truncate"
+                      title="{{ child.type_label }}">{{ child.type_label }}</span>
+                {# Длинное название обрезаем в одну строку, полное — во всплывашке #}
+                <a class="text-decoration-none text-truncate"
+                   href="{{ url_for('issues.view', issue_id=child.id) }}"
+                   title="#{{ child.id }} — {{ child.title }}">
+                  <span class="text-muted">#{{ child.id }}</span> {{ child.title }}
+                </a>
+                {# Статус одинаковой ширины (по самому длинному), длинный — с … #}
+                <span class="badge child-row-status text-truncate {{ 'status-done' if child.status.is_done else 'text-bg-secondary' }}"
+                      title="{{ child.status.name }}">{{ child.status.name }}</span>
+                {# Аватар исполнителя (имя во всплывашке) — свой столбец #}
+                <span class="child-assignee"
+                      title="{{ child.assignee.name if child.assignee else 'Исполнитель не назначен' }}">
+                  {% if child.assignee %}{{ avatar(child.assignee, 22) }}{% else %}<span class="text-muted small">—</span>{% endif %}
+                </span>
+                {# Спринт всегда отдельной ячейкой (пустой — пропуск в этом столбце) #}
+                <span class="child-sprint">
+                  {% if child.sprint %}<span class="badge text-nowrap {{ 'text-bg-warning' if child.sprint.is_closed else 'text-bg-light border' }}"
+                        title="Спринт{{ ' (закрыт)' if child.sprint.is_closed }}">🏃 {{ child.sprint.name }}</span>{% endif %}
+                </span>
               </li>
             {% endfor %}
           </ul>

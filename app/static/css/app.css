@@ -6,6 +6,32 @@
   user-select: none;
 }
 
+/* ---------- Список дочерних задач (на странице фичи/эпика) ---------- */
+/* Один общий грид: колонки тип | название | статус | аватар | спринт выровнены
+   по всем строкам. Тип — узкий фикс (длинный обрежется), название тянется,
+   статус — по самому длинному (одинаковая ширина), спринт — последним. */
+.child-list {
+  display: grid;
+  grid-template-columns: 3.4rem minmax(0, 1fr) max-content 1.5rem max-content;
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 3px;
+}
+.child-list > li { display: contents; }
+/* тип и статус заполняют свой столбец; длинный текст — с многоточием */
+.child-list .child-row-type,
+.child-list .child-row-status {
+  display: block;
+  text-align: center;
+  min-width: 0;
+}
+/* аватар исполнителя по центру своего узкого столбца */
+.child-list .child-assignee {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
 /* ---------- Оформление описаний/комментариев (в т.ч. Markdown) ---------- */
 .rendered-html {
   overflow-wrap: break-word; /* длинные слова и ссылки не выезжают за блок */
