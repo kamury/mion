@@ -17,7 +17,7 @@ from ..history import add_event, record_update, snapshot
 from ..notifications import notify_assignment, notify_comment
 from ..models import (ISSUE_TYPES, PARENT_TYPE, PRIORITIES, Attachment,
                       Comment, Component, Customer, Issue, IssueLink, Project,
-                      SavedFilter, Sprint, Status, Team, User,
+                      SavedFilter, Sprint, Status, Team, User, Idea, IdeaComment,
                       assign_components)
 from ..sql_runner import run_ids_query
 from ..textutils import normalize_spaces
@@ -148,24 +148,78 @@ def _filtered_issues(args):
                               args.getlist('component_id'))
     if comp_cond is not None:
         query = query.filter(comp_cond)
-    if args.get('q'):
-        query = query.filter(Issue.title.ilike(f"%{args['q']}%"))
+    text_cond = _text_condition(Issue, Issue.comments, Comment.body, args)
+    if text_cond is not None:
+        query = query.filter(text_cond)
     return query.order_by(Issue.id.desc()).all()
+
+
+# Где искать текст из поля «Поиск»: '' — только в названии (по умолчанию),
+# 'desc' — в названии и описании, 'all' — ещё и в комментариях
+TEXT_SCOPES = ('desc', 'all')
+
+
+def _text_condition(model, comments_rel, comment_body, args):
+    """Условие текстового поиска для задач или идей с учётом области поиска."""
+    q = (args.get('q') or '').strip()
+    if not q:
+        return None
+    like = f'%{q}%'
+    scope = args.get('in') if args.get('in') in TEXT_SCOPES else ''
+    conds = [model.title.ilike(like)]
+    if scope in ('desc', 'all'):
+        conds.append(model.summary.ilike(like))
+    if scope == 'all':
+        conds.append(comments_rel.any(comment_body.ilike(like)))
+    return or_(*conds)
+
+
+def _filtered_ideas(args):
+    """Идеи для общего поиска (переключатель «включая идеи»).
+
+    У идей нет типа и спринта, а статусы — свои, поэтому если задан фильтр по
+    типу или статусу задачи, идеи под него не подходят. Остальные фильтры
+    (приоритет, исполнитель, проект, команда, компонент, текст) — как у задач.
+    """
+    if args.get('ideas') != '1':
+        return []
+    if [v for v in args.getlist('type') if v] or [v for v in args.getlist('status_id') if v]:
+        return []
+    query = Idea.query
+    prios = [v for v in args.getlist('priority') if v]
+    if prios:
+        query = query.filter(Idea.priority.in_(prios))
+    for field, column in (('assignee_id', Idea.assignee_id),
+                          ('project_id', Idea.project_id),
+                          ('team_id', Idea.team_id)):
+        cond = multi_condition(column, args.getlist(field))
+        if cond is not None:
+            query = query.filter(cond)
+    comp_cond = any_condition(Idea.components, Component.id,
+                              args.getlist('component_id'))
+    if comp_cond is not None:
+        query = query.filter(comp_cond)
+    text_cond = _text_condition(Idea, Idea.comments, IdeaComment.body, args)
+    if text_cond is not None:
+        query = query.filter(text_cond)
+    return query.order_by(Idea.id.desc()).all()
 
 
 @bp.route('/')
 @login_required
 def index():
     issues = _filtered_issues(request.args)
+    ideas = _filtered_ideas(request.args)
     saved_filters = (SavedFilter.query.filter_by(user_id=current_user.id)
                      .order_by(SavedFilter.name).all())
-    return render_template('issues/index.html', issues=issues, args=request.args,
-                           saved_filters=saved_filters, **_form_choices())
+    return render_template('issues/index.html', issues=issues, ideas=ideas,
+                           args=request.args, saved_filters=saved_filters,
+                           **_form_choices())
 
 
 # Поля фильтра списка задач — только их сохраняем в личный фильтр
 FILTER_FIELDS = ('type', 'priority', 'status_id', 'assignee_id', 'project_id',
-                 'team_id', 'component_id', 'q')
+                 'team_id', 'component_id', 'q', 'in', 'ideas')
 
 
 def _clean_filter_query(raw):

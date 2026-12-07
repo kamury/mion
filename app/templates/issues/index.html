@@ -44,13 +44,16 @@
       {% endfor %}
     </select>
   </div>
-  <div class="col-auto">
+  <div class="col-auto d-flex align-items-start gap-1">
     <select name="assignee_id" multiple class="form-select form-select-sm filter-select" data-placeholder="Любой исполнитель">
       <option value="__none__" {{ 'selected' if '__none__' in args.getlist('assignee_id') }}>— не задано —</option>
       {% for u in users %}
         <option value="{{ u.id }}" {{ 'selected' if u.id|string in args.getlist('assignee_id') }}>{{ u.name }}</option>
       {% endfor %}
     </select>
+    {# Быстрая подстановка себя в исполнителя; поиск запускается как обычно — лупой #}
+    <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap" id="assignee-me"
+            data-user-id="{{ current_user.id }}" title="Подставить меня в исполнителя">Мои</button>
   </div>
   <div class="col-auto">
     <select name="project_id" multiple class="form-select form-select-sm filter-select" data-placeholder="Любой проект">
@@ -77,8 +80,17 @@
     </select>
   </div>
   <div class="col-auto">
-    <input name="q" class="form-control form-control-sm" placeholder="Поиск по названию"
+    <input name="q" class="form-control form-control-sm"
+           placeholder="{{ {'desc': 'Поиск: название + описание', 'all': 'Поиск: + комментарии'}.get(args.get('in'), 'Поиск по названию') }}"
            value="{{ args.get('q', '') }}">
+  </div>
+  <div class="col-auto d-flex align-items-center">
+    {# По умолчанию ищем только в задачах (эпики, фичи, таски, баги) #}
+    <div class="form-check form-switch mb-0">
+      <input class="form-check-input" type="checkbox" role="switch" id="search-ideas"
+             name="ideas" value="1" {{ 'checked' if args.get('ideas') == '1' }}>
+      <label class="form-check-label small" for="search-ideas">включая идеи</label>
+    </div>
   </div>
   <div class="col-auto">
     <button class="btn btn-primary btn-sm" title="Фильтровать" aria-label="Фильтровать">🔍</button>
@@ -90,6 +102,32 @@
        href="{{ url_for('issues.export', **request.args.to_dict(flat=False)) }}">Экспорт в Excel</a>
   </div>
 </form>
+
+{# Где искать текст из поля «Поиск» — не на каждый день, поэтому свёрнуто.
+   Поля привязаны к форме фильтра (form="filter-form"), применяются лупой.
+   Если выбрано не «только в названии» — блок сразу раскрыт. #}
+{% set text_scope = args.get('in') if args.get('in') in ('desc', 'all') else '' %}
+<div class="mb-2">
+  <button class="btn btn-link btn-sm text-decoration-none p-0 filters-toggle" type="button"
+          data-bs-toggle="collapse" data-bs-target="#text-scope"
+          aria-expanded="{{ 'true' if text_scope else 'false' }}">
+    <span class="collapse-caret">▸</span> Где искать текст
+  </button>
+  <div class="collapse {{ 'show' if text_scope }}" id="text-scope">
+    <div class="d-flex flex-wrap gap-3 mt-2 small">
+      {% for value, label in [('', 'только в названии'),
+                              ('desc', 'в названии и описании'),
+                              ('all', 'в названии, описании и комментариях')] %}
+        <div class="form-check mb-0">
+          <input class="form-check-input" type="radio" name="in" value="{{ value }}"
+                 id="text-scope-{{ value or 'title' }}" form="filter-form"
+                 {{ 'checked' if text_scope == value }}>
+          <label class="form-check-label" for="text-scope-{{ value or 'title' }}">{{ label }}</label>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
 
 {# Личные сохранённые фильтры — свёрнутый список между фильтрами и задачами #}
 {% if saved_filters %}
@@ -128,8 +166,11 @@
         {% for v in args.getlist(key) %}<input type="hidden" name="{{ key }}" value="{{ v }}">{% endfor %}
       {% endfor %}
       {% if args.get('q') %}<input type="hidden" name="q" value="{{ args.get('q') }}">{% endif %}
+      {% if args.get('in') %}<input type="hidden" name="in" value="{{ args.get('in') }}">{% endif %}
+      {% if args.get('ideas') %}<input type="hidden" name="ideas" value="1">{% endif %}
       <p class="text-muted small mb-2">Изменения применятся ко всем <strong>{{ issues | length }}</strong>
-        задачам из текущей выборки. Каждое изменение попадёт в историю задач.</p>
+        задачам из текущей выборки{% if ideas %} (найденные идеи не затрагиваются){% endif %}.
+        Каждое изменение попадёт в историю задач.</p>
       <div class="row">
         {{ set_select('status_id', 'Статус', statuses, clearable=False) }}
         {{ set_select('assignee_id', 'Исполнитель', users) }}
@@ -215,9 +256,35 @@
         <td>{{ issue.sprint.name if issue.sprint else '—' }}</td>
         <td class="text-muted">{{ issue.updated_at | dt }}</td>
       </tr>
-      {% else %}
-      <tr><td colspan="9" class="text-center text-muted py-4">Задач пока нет</td></tr>
       {% endfor %}
+      {% if ideas %}
+      <tr class="table-light">
+        <td colspan="9" class="small fw-semibold text-muted">💡 Идеи ({{ ideas | length }})</td>
+      </tr>
+      {% for idea in ideas %}
+      <tr>
+        <td><a href="{{ url_for('ideas.view', idea_id=idea.id) }}">#{{ idea.id }}</a></td>
+        <td><span class="badge type-idea">Идея</span></td>
+        <td>{{ priority_arrow(idea) }} <span class="prio-{{ idea.priority }}">{{ idea.priority_label }}</span></td>
+        <td>
+          <a class="text-decoration-none" href="{{ url_for('ideas.view', idea_id=idea.id) }}">{{ idea.title }}</a>
+          {% if idea.archived %}<span class="badge text-bg-light border ms-1">в архиве</span>{% endif %}
+        </td>
+        <td>{% if idea.status %}<span class="badge text-bg-secondary">{{ idea.status.name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+        <td>
+          {% if idea.assignee %}
+            <span class="d-inline-flex align-items-center gap-1">{{ avatar(idea.assignee, 22) }} {{ idea.assignee.name }}</span>
+          {% else %}<span class="text-muted">—</span>{% endif %}
+        </td>
+        <td>{{ idea.project.name if idea.project else '—' }}</td>
+        <td class="text-muted">—</td>
+        <td class="text-muted">{{ idea.updated_at | dt }}</td>
+      </tr>
+      {% endfor %}
+      {% endif %}
+      {% if not issues and not ideas %}
+      <tr><td colspan="9" class="text-center text-muted py-4">Ничего не найдено</td></tr>
+      {% endif %}
     </tbody>
   </table>
 </div>
@@ -231,6 +298,16 @@
       placeholder: el.dataset.placeholder,
     });
   });
+
+  // «Мои» — подставляет текущего пользователя в фильтр исполнителя.
+  // Поиск не запускаем: можно задать ещё параметры и нажать лупу.
+  var meBtn = document.getElementById('assignee-me');
+  if (meBtn) {
+    meBtn.addEventListener('click', function () {
+      var sel = document.querySelector('#filter-form select[name="assignee_id"]');
+      if (sel && sel.tomselect) sel.tomselect.setValue([meBtn.dataset.userId]);
+    });
+  }
 
   // При открытии модалки «Сохранить мой фильтр» кладём текущие значения
   // формы фильтра (Tom Select уже синхронизировал select'ы) в скрытое поле.

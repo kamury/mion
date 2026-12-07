@@ -150,6 +150,7 @@
 .badge.type-feature { background: #AEDEFC; color: #364F6B; }
 .badge.type-task    { background: #A6E3E9; color: #364F6B; }
 .badge.type-bug     { background: #FFB6B9; color: #364F6B; }
+.badge.type-idea    { background: #FFE8A3; color: #364F6B; }
 
 /* Бейджи статусов: «закрывающие» статусы (is_done) — бирюзовые */
 .badge.status-done { background: #2EB872; color: #fff; }
